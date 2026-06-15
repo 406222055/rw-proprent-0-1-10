@@ -79,8 +79,7 @@ class AuditLogger {
       store.auditLogs.unshift(entry);
       return entry.id;
     } catch (err) {
-      console.error('[audit-log] appendToStore 失败（不影响主流程），回退到异步队列:', err?.message);
-      try { this.log(payload); } catch (_) {}
+      console.error('[audit-log] appendToStore 失败（不影响主流程，不降级到异步队列）:', err?.message);
       return null;
     }
   }

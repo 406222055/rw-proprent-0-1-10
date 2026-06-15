@@ -392,7 +392,6 @@ function returnRental(store, rentalId, payload, session) {
 async function handleApi(req, res, pathname) {
   const method = req.method || 'GET';
   const publicPaths = ['/api/health', '/api/auth/login', '/api/auth/types', '/api/audit/types'];
-
   if (method === 'GET' && pathname === '/api/health') {
     return sendJson(res, 200, { ok: true, name: 'rw-proprent' });
   }
