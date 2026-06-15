@@ -187,7 +187,7 @@ function createProp(store, payload, session) {
 
   store.props.unshift(prop);
 
-  safeAuditLog({
+  auditLogger.appendToStore(store, {
     type: LOG_TYPES.PROP_INBOUND,
     operatorId: session.userId,
     operatorName: session.displayName,
@@ -223,7 +223,7 @@ function scrapProp(store, propId, payload, session) {
   prop.scrapReason = reason;
   prop.scrappedBy = session.userId;
 
-  safeAuditLog({
+  auditLogger.appendToStore(store, {
     type: LOG_TYPES.PROP_SCRAP,
     operatorId: session.userId,
     operatorName: session.displayName,
@@ -305,7 +305,7 @@ function createRental(store, payload, session) {
   store.rentals.unshift(rental);
 
   const itemSummary = rental.items.map((i) => `${i.propName}x${i.quantity}`).join('、');
-  safeAuditLog({
+  auditLogger.appendToStore(store, {
     type: LOG_TYPES.RENTAL_CREATE,
     operatorId: session.userId,
     operatorName: session.displayName,
@@ -367,7 +367,7 @@ function returnRental(store, rentalId, payload, session) {
     .filter((i) => i.damageLevel !== 'none')
     .map((i) => `${i.propName}[${i.damageLevel}]赔付${i.compensationAmount}`)
     .join('、') || '无损耗';
-  safeAuditLog({
+  auditLogger.appendToStore(store, {
     type: LOG_TYPES.RENTAL_RETURN,
     operatorId: session.userId,
     operatorName: session.displayName,
@@ -401,15 +401,7 @@ async function handleApi(req, res, pathname) {
       if (!username || !password) {
         throw badRequest('用户名和密码不能为空');
       }
-      const session = await authManager.login(username, password);
-      safeAuditLog({
-        type: LOG_TYPES.USER_LOGIN,
-        operatorId: session.userId,
-        operatorName: session.displayName,
-        targetId: session.userId,
-        targetType: 'user',
-        summary: `用户「${session.displayName}」登录系统`
-      });
+      const session = await authManager.login(username, password, auditLogger);
       return sendJson(res, 200, session);
     } catch (err) {
       const statusCode = err.statusCode || 400;
@@ -423,7 +415,7 @@ async function handleApi(req, res, pathname) {
   if (method === 'POST' && pathname === '/api/auth/logout') {
     const authHeader = req.headers?.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-    safeAuditLog({
+    auditLogger.appendToStore(store, {
       type: LOG_TYPES.USER_LOGOUT,
       operatorId: session.userId,
       operatorName: session.displayName,
@@ -431,6 +423,9 @@ async function handleApi(req, res, pathname) {
       targetType: 'user',
       summary: `用户「${session.displayName}」登出系统`
     });
+    try {
+      await writeStore(store);
+    } catch (_) {}
     authManager.logout(token);
     return sendJson(res, 200, { ok: true });
   }

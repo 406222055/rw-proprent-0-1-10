@@ -18,6 +18,15 @@ const PERMISSIONS = {
   operator: ['prop:create', 'rental:create', 'rental:return', 'audit:view_own']
 };
 
+function _appendAuditLog(store, auditLogger, payload) {
+  if (!auditLogger || typeof auditLogger.appendToStore !== 'function') return null;
+  try {
+    return auditLogger.appendToStore(store, payload);
+  } catch (_) {
+    return null;
+  }
+}
+
 class AuthManager {
   constructor(dataFilePath, options = {}) {
     this.dataFilePath = dataFilePath;
@@ -58,7 +67,7 @@ class AuthManager {
     return session;
   }
 
-  async ensureData() {
+  async ensureData(auditLogger = null) {
     const store = await this.readFn(this.dataFilePath);
     if (!Array.isArray(store.users) || store.users.length === 0) {
       const adminSalt = randomBytes(16).toString('hex');
@@ -96,7 +105,7 @@ class AuthManager {
     return users.map(({ passwordHash, passwordSalt, ...safe }) => safe);
   }
 
-  async login(username, password) {
+  async login(username, password, auditLogger = null) {
     await this.ensureData();
     const store = await this.readFn(this.dataFilePath);
     const users = Array.isArray(store.users) ? store.users : [];
@@ -119,6 +128,17 @@ class AuthManager {
       loginAt: new Date().toISOString()
     };
     this.sessions.set(token, session);
+    try {
+      _appendAuditLog(store, auditLogger, {
+        type: 'user_login',
+        operatorId: user.id,
+        operatorName: user.displayName,
+        targetId: user.id,
+        targetType: 'user',
+        summary: `用户「${user.displayName}」登录系统`
+      });
+      await this.writeFn(this.dataFilePath, store);
+    } catch (_) {}
     return session;
   }
 
@@ -175,19 +195,15 @@ class AuthManager {
     users[targetIndex].role = newRole;
     users[targetIndex].updatedAt = new Date().toISOString();
     store.users = users;
+    _appendAuditLog(store, auditLogger, {
+      type: 'permission_change',
+      operatorId: currentUserId,
+      operatorName,
+      targetId: targetUserId,
+      targetType: 'user',
+      summary: `将用户「${users[targetIndex].displayName}」角色从「${ROLE_LABELS[oldRole]}」变更为「${ROLE_LABELS[newRole]}」`
+    });
     await this.writeFn(this.dataFilePath, store);
-    if (auditLogger) {
-      try {
-        auditLogger.log({
-          type: 'permission_change',
-          operatorId: currentUserId,
-          operatorName,
-          targetId: targetUserId,
-          targetType: 'user',
-          summary: `将用户「${users[targetIndex].displayName}」角色从「${ROLE_LABELS[oldRole]}」变更为「${ROLE_LABELS[newRole]}」`
-        });
-      } catch (_) {}
-    }
     const { passwordHash, passwordSalt, ...safe } = users[targetIndex];
     return safe;
   }

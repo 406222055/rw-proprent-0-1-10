@@ -49,11 +49,11 @@ class AuditLogger {
     }
   }
 
-  log({ type, operatorId, operatorName, summary, targetId = null, targetType = null, extra = {} }) {
+  _buildEntry({ type, operatorId, operatorName, summary, targetId = null, targetType = null, extra = {} }) {
     if (!LOG_TYPES[type.toUpperCase?.()] && !Object.values(LOG_TYPES).includes(type)) {
       console.warn('[audit-log] 未知日志类型:', type);
     }
-    const entry = {
+    return {
       id: `log-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       type: type,
       typeLabel: LOG_TYPE_LABELS[type] || type,
@@ -65,9 +65,36 @@ class AuditLogger {
       extra,
       createdAt: new Date().toISOString()
     };
-    this.queue.push(entry);
-    this.scheduleFlush();
-    return entry.id;
+  }
+
+  appendToStore(store, payload) {
+    try {
+      if (!store || typeof store !== 'object') {
+        return null;
+      }
+      const entry = this._buildEntry(payload);
+      if (!Array.isArray(store.auditLogs)) {
+        store.auditLogs = [];
+      }
+      store.auditLogs.unshift(entry);
+      return entry.id;
+    } catch (err) {
+      console.error('[audit-log] appendToStore 失败（不影响主流程），回退到异步队列:', err?.message);
+      try { this.log(payload); } catch (_) {}
+      return null;
+    }
+  }
+
+  log(payload) {
+    try {
+      const entry = this._buildEntry(payload);
+      this.queue.push(entry);
+      this.scheduleFlush();
+      return entry.id;
+    } catch (err) {
+      console.error('[audit-log] log 入队失败（不影响主流程）:', err?.message);
+      return null;
+    }
   }
 
   scheduleFlush() {
