@@ -1,3 +1,31 @@
+CREATE TABLE users (
+  id TEXT PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin', 'operator')),
+  password_salt TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT
+);
+
+CREATE TABLE audit_logs (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  type_label TEXT NOT NULL,
+  operator_id TEXT NOT NULL REFERENCES users(id),
+  operator_name TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  target_id TEXT,
+  target_type TEXT,
+  extra TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_audit_logs_type ON audit_logs(type);
+CREATE INDEX idx_audit_logs_operator ON audit_logs(operator_id);
+CREATE INDEX idx_audit_logs_created ON audit_logs(created_at);
+
 CREATE TABLE props (
   id TEXT PRIMARY KEY,
   code TEXT NOT NULL UNIQUE,
@@ -9,7 +37,10 @@ CREATE TABLE props (
   stock_total INTEGER NOT NULL CHECK (stock_total >= 0),
   stock_available INTEGER NOT NULL CHECK (stock_available >= 0),
   condition_note TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'available',
+  status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'rented_out', 'scrapped')),
+  scrap_reason TEXT,
+  scrapped_at TEXT,
+  scrapped_by TEXT REFERENCES users(id),
   created_at TEXT NOT NULL
 );
 
@@ -52,6 +83,7 @@ CREATE INDEX idx_rentals_status ON rentals(status);
 CREATE INDEX idx_rentals_dates ON rentals(start_date, end_date);
 CREATE INDEX idx_rental_items_rental ON rental_items(rental_id);
 CREATE INDEX idx_rental_items_prop ON rental_items(prop_id);
+CREATE INDEX idx_props_status ON props(status);
 
 INSERT INTO props (id, code, name, category, replacement_value, daily_rate, deposit, stock_total, stock_available, condition_note, status, created_at) VALUES
 ('prop-camera-01', 'P-CAM-001', '复古手持摄影机', '电子道具', 6800, 260, 2000, 2, 2, '外壳做旧，镜头盖可拆', 'available', '2026-06-15T00:00:00.000Z'),

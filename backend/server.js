@@ -3,12 +3,43 @@ import { readFile, writeFile, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AuditLogger, LOG_TYPES } from './audit-log.js';
+import { AuthManager, ROLES, ROLE_LABELS } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, '..');
 const frontendRoot = path.join(projectRoot, 'frontend');
 const dataFile = path.join(__dirname, 'data.json');
 const port = Number(process.env.PORT || 4321);
+
+class FileSerialQueue {
+  constructor() {
+    this._chain = Promise.resolve();
+  }
+  run(task) {
+    return new Promise((resolve, reject) => {
+      this._chain = this._chain
+        .then(() => task())
+        .then(resolve, reject);
+    });
+  }
+}
+const serialQueue = new FileSerialQueue();
+const serialRead = () => serialQueue.run(() => readFile(dataFile, 'utf8').then((t) => JSON.parse(t)));
+const serialWrite = (store) => serialQueue.run(() => writeFile(dataFile, `${JSON.stringify(store, null, 2)}\n`, 'utf8'));
+
+const serialReadFn = () => serialRead();
+const serialWriteFn = (_, store) => serialWrite(store);
+const auditLogger = new AuditLogger(dataFile, { readFn: serialReadFn, writeFn: serialWriteFn });
+const authManager = new AuthManager(dataFile, { readFn: serialReadFn, writeFn: serialWriteFn });
+
+function safeAuditLog(payload) {
+  try {
+    auditLogger.log(payload);
+  } catch (err) {
+    console.error('[safe-audit] 日志记录失败（不影响主流程）:', err?.message);
+  }
+}
 
 const damageRatios = {
   none: 0,
@@ -30,12 +61,11 @@ const mimeTypes = {
 };
 
 async function readStore() {
-  const text = await readFile(dataFile, 'utf8');
-  return JSON.parse(text);
+  return serialRead();
 }
 
 async function writeStore(store) {
-  await writeFile(dataFile, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
+  return serialWrite(store);
 }
 
 function sendJson(res, statusCode, payload) {
@@ -118,9 +148,12 @@ function getSummary(store) {
     .filter((rental) => rental.status === 'returned' && rental.compensationTotal > rental.paidTotal)
     .reduce((sum, rental) => sum + rental.compensationTotal - rental.paidTotal, 0);
 
+  const scrappedCount = (store.props || []).filter((p) => p.status === 'scrapped').length;
+
   return {
-    propCount: store.props.length,
-    availableUnits: store.props.reduce((sum, prop) => sum + prop.stockAvailable, 0),
+    propCount: (store.props || []).length,
+    scrappedCount,
+    availableUnits: store.props.reduce((sum, prop) => sum + (prop.status === 'available' || prop.status === 'rented_out' ? prop.stockAvailable : 0), 0),
     activeRentalCount: activeRentals.length,
     returnedRentalCount: returnedRentals.length,
     rentReceivable: store.rentals.reduce((sum, rental) => sum + rental.rentTotal, 0),
@@ -129,7 +162,7 @@ function getSummary(store) {
   };
 }
 
-function createProp(store, payload) {
+function createProp(store, payload, session) {
   const prop = {
     id: makeId('prop'),
     code: requireText(payload, 'code'),
@@ -153,10 +186,57 @@ function createProp(store, payload) {
   }
 
   store.props.unshift(prop);
+
+  safeAuditLog({
+    type: LOG_TYPES.PROP_INBOUND,
+    operatorId: session.userId,
+    operatorName: session.displayName,
+    targetId: prop.id,
+    targetType: 'prop',
+    summary: `入库道具「${prop.name}」（${prop.code}），分类：${prop.category}，库存：${prop.stockTotal}，日租金：${prop.dailyRate}`,
+    extra: { code: prop.code, category: prop.category, stockTotal: prop.stockTotal }
+  });
+
   return prop;
 }
 
-function createRental(store, payload) {
+function scrapProp(store, propId, payload, session) {
+  const prop = store.props.find((item) => item.id === propId);
+  if (!prop) {
+    throw notFound('道具不存在');
+  }
+  if (prop.status === 'scrapped') {
+    throw badRequest('该道具已报废');
+  }
+  if (prop.stockAvailable < prop.stockTotal) {
+    throw badRequest('存在未归还的租借，无法报废，请先处理相关订单');
+  }
+  const reason = String(payload.reason || '').trim();
+  if (!reason) {
+    throw badRequest('请填写报废原因');
+  }
+
+  const oldStatus = prop.status;
+  prop.status = 'scrapped';
+  prop.stockAvailable = 0;
+  prop.scrappedAt = new Date().toISOString();
+  prop.scrapReason = reason;
+  prop.scrappedBy = session.userId;
+
+  safeAuditLog({
+    type: LOG_TYPES.PROP_SCRAP,
+    operatorId: session.userId,
+    operatorName: session.displayName,
+    targetId: prop.id,
+    targetType: 'prop',
+    summary: `报废道具「${prop.name}」（${prop.code}），原因：${reason}`,
+    extra: { code: prop.code, oldStatus, reason }
+  });
+
+  return prop;
+}
+
+function createRental(store, payload, session) {
   const days = daysBetween(payload.startDate, payload.endDate);
   const requestItems = Array.isArray(payload.items) ? payload.items : [];
   if (!requestItems.length) {
@@ -187,6 +267,9 @@ function createRental(store, payload) {
     const prop = store.props.find((item) => item.id === requestItem.propId);
     if (!prop) {
       throw notFound('道具不存在');
+    }
+    if (prop.status === 'scrapped') {
+      throw badRequest(`道具「${prop.name}」已报废，无法租借`);
     }
     const quantity = toNumber(requestItem.quantity, 'quantity');
     if (quantity <= 0) {
@@ -220,10 +303,22 @@ function createRental(store, payload) {
   }
 
   store.rentals.unshift(rental);
+
+  const itemSummary = rental.items.map((i) => `${i.propName}x${i.quantity}`).join('、');
+  safeAuditLog({
+    type: LOG_TYPES.RENTAL_CREATE,
+    operatorId: session.userId,
+    operatorName: session.displayName,
+    targetId: rental.id,
+    targetType: 'rental',
+    summary: `开单「${rental.orderNo}」，剧组：${rental.crewName}，场景：${rental.sceneName}，租期：${rental.startDate}~${rental.endDate}，道具：${itemSummary}，租金合计：${rental.rentTotal}，押金合计：${rental.depositTotal}`,
+    extra: { orderNo: rental.orderNo, crewName: rental.crewName, rentTotal: rental.rentTotal, depositTotal: rental.depositTotal }
+  });
+
   return rental;
 }
 
-function returnRental(store, rentalId, payload) {
+function returnRental(store, rentalId, payload, session) {
   const rental = store.rentals.find((item) => item.id === rentalId);
   if (!rental) {
     throw notFound('租赁单不存在');
@@ -267,16 +362,103 @@ function returnRental(store, rentalId, payload) {
   rental.compensationTotal = compensationTotal;
   rental.paidTotal = toNumber(payload.paidTotal || 0, 'paidTotal');
   rental.returnedAt = new Date().toISOString();
+
+  const damageSummary = rental.items
+    .filter((i) => i.damageLevel !== 'none')
+    .map((i) => `${i.propName}[${i.damageLevel}]赔付${i.compensationAmount}`)
+    .join('、') || '无损耗';
+  safeAuditLog({
+    type: LOG_TYPES.RENTAL_RETURN,
+    operatorId: session.userId,
+    operatorName: session.displayName,
+    targetId: rental.id,
+    targetType: 'rental',
+    summary: `归还确认「${rental.orderNo}」，剧组：${rental.crewName}，赔付合计：${compensationTotal}，已收：${rental.paidTotal}，损耗情况：${damageSummary}`,
+    extra: { orderNo: rental.orderNo, compensationTotal, paidTotal: rental.paidTotal }
+  });
+
   return rental;
 }
 
 async function handleApi(req, res, pathname) {
-  const store = await readStore();
   const method = req.method || 'GET';
+  const publicPaths = ['/api/health', '/api/auth/login', '/api/auth/types', '/api/audit/types'];
 
   if (method === 'GET' && pathname === '/api/health') {
     return sendJson(res, 200, { ok: true, name: 'rw-proprent' });
   }
+  if (method === 'GET' && pathname === '/api/auth/types') {
+    return sendJson(res, 200, { roles: authManager.getRoles() });
+  }
+  if (method === 'GET' && pathname === '/api/audit/types') {
+    return sendJson(res, 200, { types: auditLogger.getTypes() });
+  }
+  if (method === 'POST' && pathname === '/api/auth/login') {
+    try {
+      const body = await readBody(req);
+      const username = String(body.username || '').trim();
+      const password = String(body.password || '');
+      if (!username || !password) {
+        throw badRequest('用户名和密码不能为空');
+      }
+      const session = await authManager.login(username, password);
+      safeAuditLog({
+        type: LOG_TYPES.USER_LOGIN,
+        operatorId: session.userId,
+        operatorName: session.displayName,
+        targetId: session.userId,
+        targetType: 'user',
+        summary: `用户「${session.displayName}」登录系统`
+      });
+      return sendJson(res, 200, session);
+    } catch (err) {
+      const statusCode = err.statusCode || 400;
+      return sendJson(res, statusCode, { message: err.message || '登录失败' });
+    }
+  }
+
+  const session = authManager.requireAuth(req);
+  const store = await readStore();
+
+  if (method === 'POST' && pathname === '/api/auth/logout') {
+    const authHeader = req.headers?.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    safeAuditLog({
+      type: LOG_TYPES.USER_LOGOUT,
+      operatorId: session.userId,
+      operatorName: session.displayName,
+      targetId: session.userId,
+      targetType: 'user',
+      summary: `用户「${session.displayName}」登出系统`
+    });
+    authManager.logout(token);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (method === 'GET' && pathname === '/api/auth/me') {
+    return sendJson(res, 200, session);
+  }
+
+  if (method === 'GET' && pathname === '/api/auth/users') {
+    authManager.requirePermission(session, 'user:manage');
+    const users = await authManager.getUsers();
+    return sendJson(res, 200, users);
+  }
+
+  const userRoleMatch = pathname.match(/^\/api\/auth\/users\/([^/]+)\/role$/);
+  if (method === 'PATCH' && userRoleMatch) {
+    authManager.requirePermission(session, 'user:manage');
+    const body = await readBody(req);
+    const targetUserId = userRoleMatch[1];
+    const newRole = String(body.role || '').trim();
+    const result = await authManager.changeUserRole(
+      session.userId,
+      targetUserId,
+      newRole
+    );
+    return sendJson(res, 200, result);
+  }
+
   if (method === 'GET' && pathname === '/api/summary') {
     return sendJson(res, 200, getSummary(store));
   }
@@ -284,24 +466,55 @@ async function handleApi(req, res, pathname) {
     return sendJson(res, 200, store.props);
   }
   if (method === 'POST' && pathname === '/api/props') {
-    const prop = createProp(store, await readBody(req));
+    authManager.requirePermission(session, 'prop:create');
+    const prop = createProp(store, await readBody(req), session);
     await writeStore(store);
     return sendJson(res, 201, prop);
   }
+
+  const scrapMatch = pathname.match(/^\/api\/props\/([^/]+)\/scrap$/);
+  if (method === 'POST' && scrapMatch) {
+    authManager.requirePermission(session, 'prop:scrap');
+    const prop = scrapProp(store, scrapMatch[1], await readBody(req), session);
+    await writeStore(store);
+    return sendJson(res, 200, prop);
+  }
+
   if (method === 'GET' && pathname === '/api/rentals') {
     return sendJson(res, 200, store.rentals.map((rental) => enrichRental(rental, store.props)));
   }
   if (method === 'POST' && pathname === '/api/rentals') {
-    const rental = createRental(store, await readBody(req));
+    authManager.requirePermission(session, 'rental:create');
+    const rental = createRental(store, await readBody(req), session);
     await writeStore(store);
     return sendJson(res, 201, enrichRental(rental, store.props));
   }
 
   const returnMatch = pathname.match(/^\/api\/rentals\/([^/]+)\/return$/);
   if (method === 'POST' && returnMatch) {
-    const rental = returnRental(store, returnMatch[1], await readBody(req));
+    authManager.requirePermission(session, 'rental:return');
+    const rental = returnRental(store, returnMatch[1], await readBody(req), session);
     await writeStore(store);
     return sendJson(res, 200, enrichRental(rental, store.props));
+  }
+
+  if (method === 'GET' && pathname.startsWith('/api/audit/logs')) {
+    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const params = {
+      type: url.searchParams.get('type') || null,
+      operatorId: url.searchParams.get('operatorId') || null,
+      startTime: url.searchParams.get('startTime') || null,
+      endTime: url.searchParams.get('endTime') || null,
+      isAdmin: authManager.isAdmin(session),
+      currentOperatorId: session.userId
+    };
+    if (authManager.isAdmin(session)) {
+      authManager.requirePermission(session, 'audit:view_all');
+    } else {
+      authManager.requirePermission(session, 'audit:view_own');
+    }
+    const result = await auditLogger.query(params);
+    return sendJson(res, 200, result);
   }
 
   throw notFound('接口不存在');
@@ -341,6 +554,17 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(port, () => {
-  console.log(`rw-proprent is running at http://localhost:${port}`);
-});
+async function bootstrap() {
+  try {
+    await authManager.ensureData();
+  } catch (err) {
+    console.error('[bootstrap] 初始化用户数据失败:', err?.message);
+  }
+  server.listen(port, () => {
+    console.log(`rw-proprent is running at http://localhost:${port}`);
+    console.log('  管理员账号: admin / admin123');
+    console.log('  操作员账号: operator / operator123');
+  });
+}
+
+bootstrap();

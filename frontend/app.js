@@ -1,14 +1,11 @@
+const TOKEN_KEY = 'proprent_token';
+const SESSION_KEY = 'proprent_session';
+
 const moneyFormatter = new Intl.NumberFormat('zh-CN', {
   style: 'currency',
   currency: 'CNY',
   maximumFractionDigits: 0
 });
-
-const state = {
-  props: [],
-  rentals: [],
-  summary: {}
-};
 
 const damageLabels = {
   none: '无损',
@@ -18,15 +15,86 @@ const damageLabels = {
   lost: '丢失'
 };
 
+const logTypeColors = {
+  prop_inbound: 'success',
+  rental_create: 'info',
+  rental_return: 'warn',
+  prop_scrap: 'danger',
+  permission_change: 'warn',
+  user_login: 'info',
+  user_logout: 'muted'
+};
+
+let state = {
+  props: [],
+  rentals: [],
+  summary: {},
+  session: null,
+  auditLogs: [],
+  users: [],
+  auditTypes: [],
+  roles: [],
+  filters: { type: '', operatorId: '', startTime: '', endTime: '' },
+  currentScrapPropId: null
+};
+
 const api = {
+  getToken() {
+    return localStorage.getItem(TOKEN_KEY) || '';
+  },
+  setToken(token) {
+    localStorage.setItem(TOKEN_KEY, token);
+  },
+  clearToken() {
+    localStorage.removeItem(TOKEN_KEY);
+  },
+  getSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  },
+  setSession(s) {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    state.session = s;
+  },
+  clearSession() {
+    localStorage.removeItem(SESSION_KEY);
+    state.session = null;
+  },
+  headers() {
+    const token = this.getToken();
+    return token ? {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    } : { 'Content-Type': 'application/json' };
+  },
   async get(path) {
-    const response = await fetch(path);
+    const response = await fetch(path, { headers: this.headers() });
     return parseResponse(response);
   },
   async post(path, payload) {
+    const token = this.getToken();
     const response = await fetch(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify(payload)
+    });
+    return parseResponse(response);
+  },
+  async patch(path, payload) {
+    const token = this.getToken();
+    const response = await fetch(path, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
       body: JSON.stringify(payload)
     });
     return parseResponse(response);
@@ -34,7 +102,13 @@ const api = {
 };
 
 async function parseResponse(response) {
-  const data = await response.json();
+  if (response.status === 401) {
+    api.clearToken();
+    api.clearSession();
+    showLogin();
+    throw new Error('登录已过期，请重新登录');
+  }
+  const data = await response.json().catch(() => ({ message: '响应解析失败' }));
   if (!response.ok) {
     throw new Error(data.message || '请求失败');
   }
@@ -53,15 +127,71 @@ function toast(message) {
   toast.timer = window.setTimeout(() => target.classList.remove('show'), 2400);
 }
 
+function showLogin() {
+  document.querySelector('#loginView').style.display = 'flex';
+  document.querySelector('#appShell').style.display = 'none';
+}
+
+function showApp() {
+  document.querySelector('#loginView').style.display = 'none';
+  document.querySelector('#appShell').style.display = 'grid';
+  renderUserInfo();
+  applyPermissionVisibility();
+}
+
+function renderUserInfo() {
+  const s = state.session;
+  if (!s) return;
+  document.querySelector('#userDisplayName').textContent = s.displayName;
+  document.querySelector('#userRoleLabel').textContent = s.roleLabel;
+  document.querySelector('#userAvatar').textContent = s.displayName.charAt(0);
+}
+
+function hasPermission(perm) {
+  if (!state.session) return false;
+  if (state.session.role === 'admin') {
+    if (perm === 'audit') return true;
+    return state.session.permissions.includes(perm);
+  }
+  if (perm === 'audit') return state.session.permissions.includes('audit:view_own');
+  return state.session.permissions.includes(perm);
+}
+
+function isAdmin() {
+  return state.session?.role === 'admin';
+}
+
+function applyPermissionVisibility() {
+  document.querySelectorAll('[data-perm]').forEach((el) => {
+    const perm = el.dataset.perm;
+    if (hasPermission(perm)) {
+      el.style.display = '';
+    } else {
+      el.style.display = 'none';
+    }
+  });
+  document.querySelectorAll('[data-perm-filter="admin"]').forEach((el) => {
+    el.style.display = isAdmin() ? '' : 'none';
+  });
+  document.querySelector('#auditScopeHint').textContent = isAdmin()
+    ? '（管理员视图：可查看所有操作记录）'
+    : '（操作员视图：仅显示您自己的操作记录）';
+}
+
 async function loadData() {
-  const [summary, props, rentals] = await Promise.all([
+  const tasks = [
     api.get('/api/summary'),
     api.get('/api/props'),
     api.get('/api/rentals')
-  ]);
+  ];
+  if (isAdmin()) {
+    tasks.push(api.get('/api/auth/users'));
+  }
+  const [summary, props, rentals, users] = await Promise.all(tasks);
   state.summary = summary;
   state.props = props;
   state.rentals = rentals;
+  if (users) state.users = users;
   renderAll();
 }
 
@@ -73,6 +203,9 @@ function renderAll() {
   renderRentalPicker();
   renderRentals();
   renderReturns();
+  if (isAdmin()) {
+    renderUsers();
+  }
 }
 
 function renderSummary() {
@@ -82,6 +215,9 @@ function renderSummary() {
     ['租借中订单', state.summary.activeRentalCount],
     ['待收赔付', money(state.summary.compensationReceivable)]
   ];
+  if (state.summary.scrappedCount) {
+    cards.push(['已报废道具', state.summary.scrappedCount]);
+  }
   document.querySelector('#summaryCards').innerHTML = cards
     .map(([label, value]) => `<article class="metric"><span>${label}</span><strong>${value}</strong></article>`)
     .join('');
@@ -106,7 +242,9 @@ function renderActiveRentals() {
 }
 
 function renderStockAlerts() {
-  const alerts = state.props.filter((prop) => prop.stockAvailable <= Math.max(1, Math.floor(prop.stockTotal * 0.25)));
+  const alerts = state.props.filter((prop) =>
+    prop.status !== 'scrapped' && prop.stockAvailable <= Math.max(1, Math.floor(prop.stockTotal * 0.25))
+  );
   document.querySelector('#stockAlerts').innerHTML = alerts.length
     ? alerts
         .map(
@@ -121,29 +259,45 @@ function renderStockAlerts() {
 }
 
 function renderProps() {
+  const canScrap = hasPermission('prop:scrap');
   document.querySelector('#propCards').innerHTML = state.props
     .map(
-      (prop) => `
-      <article class="prop-card">
+      (prop) => {
+        const isScrapped = prop.status === 'scrapped';
+        return `
+      <article class="prop-card ${isScrapped ? 'scrapped' : ''}">
         <header>
           <div>
             <strong>${prop.name}</strong>
             <div class="meta">${prop.code} · ${prop.category}</div>
           </div>
-          <span class="tag ${prop.stockAvailable === 0 ? 'danger' : ''}">可租 ${prop.stockAvailable}/${prop.stockTotal}</span>
+          <span class="tag ${isScrapped ? 'danger' : (prop.stockAvailable === 0 ? 'danger' : '')}">
+            ${isScrapped ? '已报废' : `可租 ${prop.stockAvailable}/${prop.stockTotal}`}
+          </span>
         </header>
         <div class="line-list">
           <span>日租金 <span class="money">${money(prop.dailyRate)}</span>，押金 <span class="money">${money(prop.deposit)}</span></span>
           <span>替换价 ${money(prop.replacementValue)}</span>
           <span>${prop.conditionNote || '暂无成色备注'}</span>
+          ${isScrapped ? `<span class="scrap-note">报废原因：${prop.scrapReason || '-'}（${new Date(prop.scrappedAt).toLocaleString('zh-CN')}）</span>` : ''}
         </div>
-      </article>`
+        ${!isScrapped && canScrap ? `
+          <div class="prop-actions">
+            <button class="danger-action" data-scrap-prop="${prop.id}">报废道具</button>
+          </div>
+        ` : ''}
+      </article>`;
+      }
     )
     .join('');
+
+  document.querySelectorAll('[data-scrap-prop]').forEach((btn) => {
+    btn.addEventListener('click', () => openScrapModal(btn.dataset.scrapProp));
+  });
 }
 
 function renderRentalPicker() {
-  const availableProps = state.props.filter((prop) => prop.stockAvailable > 0);
+  const availableProps = state.props.filter((prop) => prop.status !== 'scrapped' && prop.stockAvailable > 0);
   document.querySelector('#rentalPropPicker').innerHTML = availableProps.length
     ? availableProps
         .map(
@@ -231,19 +385,191 @@ function renderReturns() {
   });
 }
 
+async function renderAuditTypesAndUsers() {
+  try {
+    const [typeData, _] = await Promise.all([
+      fetch('/api/audit/types').then((r) => r.json()),
+      Promise.resolve()
+    ]);
+    state.auditTypes = typeData.types || [];
+    const typeSelect = document.querySelector('#auditFilterForm [name="type"]');
+    typeSelect.innerHTML = '<option value="">全部类型</option>' +
+      state.auditTypes.map((t) => `<option value="${t.value}">${t.label}</option>`).join('');
+
+    if (isAdmin()) {
+      const opSelect = document.querySelector('#auditFilterForm [name="operatorId"]');
+      const opHtml = '<option value="">全部操作人</option>' +
+        state.users.map((u) => `<option value="${u.id}">${u.displayName}（${u.username}）</option>`).join('');
+      opSelect.innerHTML = opHtml;
+    }
+  } catch (err) {
+    console.error('加载枚举失败:', err);
+  }
+}
+
+async function loadAuditLogs() {
+  const params = new URLSearchParams();
+  if (state.filters.type) params.set('type', state.filters.type);
+  if (state.filters.operatorId && isAdmin()) params.set('operatorId', state.filters.operatorId);
+  if (state.filters.startTime) params.set('startTime', state.filters.startTime);
+  if (state.filters.endTime) params.set('endTime', state.filters.endTime);
+  const qs = params.toString();
+  const result = await api.get(`/api/audit/logs${qs ? '?' + qs : ''}`);
+  state.auditLogs = result.list || [];
+  renderAuditLogs();
+}
+
+function formatDateTime(iso) {
+  try {
+    return new Date(iso).toLocaleString('zh-CN', {
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function renderAuditLogs() {
+  const rows = document.querySelector('#auditLogRows');
+  if (!state.auditLogs.length) {
+    rows.innerHTML = '<tr><td colspan="4" class="empty">暂无日志记录</td></tr>';
+    return;
+  }
+  rows.innerHTML = state.auditLogs.map((log) => {
+    const color = logTypeColors[log.type] || '';
+    return `<tr>
+      <td class="time-col">${formatDateTime(log.createdAt)}</td>
+      <td><span class="log-tag log-tag-${color}">${log.typeLabel || log.type}</span></td>
+      <td>${escapeHtml(log.operatorName)}</td>
+      <td class="summary-col"><div title="${escapeAttr(log.summary)}">${escapeHtml(log.summary)}</div></td>
+    </tr>`;
+  }).join('');
+}
+
+function renderUsers() {
+  const rows = document.querySelector('#userRows');
+  if (!rows) return;
+  if (!state.users.length) {
+    rows.innerHTML = '<tr><td colspan="5" class="empty">暂无用户</td></tr>';
+    return;
+  }
+  rows.innerHTML = state.users.map((u) => {
+    const isSelf = u.id === state.session.userId;
+    return `<tr>
+      <td>${escapeHtml(u.username)}</td>
+      <td>${escapeHtml(u.displayName)}</td>
+      <td><span class="tag ${u.role === 'admin' ? 'warn' : ''}">${u.role === 'admin' ? '管理员' : '操作员'}</span></td>
+      <td>${formatDateTime(u.createdAt)}</td>
+      <td>
+        <select data-change-role="${u.id}" ${isSelf ? 'disabled title="不能修改自己的角色"' : ''}>
+          <option value="operator" ${u.role === 'operator' ? 'selected' : ''}>操作员</option>
+          <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>管理员</option>
+        </select>
+      </td>
+    </tr>`;
+  }).join('');
+  rows.querySelectorAll('[data-change-role]').forEach((sel) => {
+    sel.addEventListener('change', async () => {
+      const uid = sel.dataset.changeRole;
+      const newRole = sel.value;
+      try {
+        await api.patch(`/api/auth/users/${uid}/role`, { role: newRole });
+        toast('角色已更新');
+        await loadData();
+      } catch (err) {
+        toast(err.message);
+        await loadData();
+      }
+    });
+  });
+}
+
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
+  );
+}
+function escapeAttr(s) {
+  return escapeHtml(s);
+}
+
 function bindNavigation() {
   document.querySelectorAll('.nav-item').forEach((button) => {
     button.addEventListener('click', () => {
+      const view = button.dataset.view;
       document.querySelectorAll('.nav-item').forEach((item) => item.classList.remove('active'));
-      document.querySelectorAll('.view').forEach((view) => view.classList.remove('active'));
+      document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
       button.classList.add('active');
-      document.querySelector(`#${button.dataset.view}`).classList.add('active');
+      const target = document.querySelector(`#${view}`);
+      if (target) target.classList.add('active');
+      if (view === 'audit') {
+        renderAuditTypesAndUsers().then(() => loadAuditLogs());
+      }
     });
+  });
+}
+
+function openScrapModal(propId) {
+  const prop = state.props.find((p) => p.id === propId);
+  if (!prop) return;
+  state.currentScrapPropId = propId;
+  document.querySelector('#scrapPropInfo').innerHTML = `
+    <div class="scrap-info-row">
+      <span>道具名称：</span><strong>${escapeHtml(prop.name)}</strong>
+    </div>
+    <div class="scrap-info-row">
+      <span>编号：</span><span>${escapeHtml(prop.code)}</span>
+    </div>
+    <div class="scrap-info-row">
+      <span>库存：</span><span>${prop.stockAvailable} / ${prop.stockTotal}</span>
+    </div>
+  `;
+  document.querySelector('#scrapForm').reset();
+  document.querySelector('#scrapModal').style.display = 'flex';
+}
+
+function closeScrapModal() {
+  state.currentScrapPropId = null;
+  document.querySelector('#scrapModal').style.display = 'none';
+}
+
+function bindModals() {
+  document.querySelectorAll('[data-close-modal]').forEach((el) => {
+    el.addEventListener('click', closeScrapModal);
+  });
+  document.querySelector('#scrapModal').addEventListener('click', (e) => {
+    if (e.target.id === 'scrapModal') closeScrapModal();
   });
 }
 
 function formDataToObject(form) {
   return Object.fromEntries(new FormData(form).entries());
+}
+
+async function handleLoginSubmit(event) {
+  event.preventDefault();
+  const payload = formDataToObject(event.currentTarget);
+  try {
+    const session = await api.post('/api/auth/login', payload);
+    api.setToken(session.token);
+    api.setSession(session);
+    toast(`欢迎回来，${session.displayName}`);
+    showApp();
+    await loadData();
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function handleLogout() {
+  try {
+    await api.post('/api/auth/logout', {});
+  } catch (_) {}
+  api.clearToken();
+  api.clearSession();
+  showLogin();
+  toast('已退出登录');
 }
 
 async function handlePropSubmit(event) {
@@ -286,16 +612,70 @@ async function handleReturnSubmit(event) {
   await loadData();
 }
 
+async function handleScrapSubmit(event) {
+  event.preventDefault();
+  const payload = formDataToObject(event.currentTarget);
+  if (!state.currentScrapPropId) return;
+  await api.post(`/api/props/${state.currentScrapPropId}/scrap`, payload);
+  closeScrapModal();
+  toast('道具已报废');
+  await loadData();
+}
+
+function handleAuditFilterSubmit(event) {
+  event.preventDefault();
+  const data = formDataToObject(event.currentTarget);
+  state.filters = { ...state.filters, ...data };
+  loadAuditLogs().catch((err) => toast(err.message));
+}
+
+function handleAuditReset() {
+  state.filters = { type: '', operatorId: '', startTime: '', endTime: '' };
+  document.querySelector('#auditFilterForm').reset();
+  loadAuditLogs().catch((err) => toast(err.message));
+}
+
 function bindForms() {
-  document.querySelector('#refreshBtn').addEventListener('click', loadData);
+  document.querySelector('#loginForm').addEventListener('submit', handleLoginSubmit);
+  document.querySelector('#logoutBtn').addEventListener('click', handleLogout);
+  document.querySelector('#refreshBtn').addEventListener('click', () => {
+    loadData().catch((err) => toast(err.message));
+    if (document.querySelector('#audit').classList.contains('active')) {
+      loadAuditLogs().catch((err) => toast(err.message));
+    }
+  });
   document.querySelector('#propForm').addEventListener('submit', (event) => {
     handlePropSubmit(event).catch((error) => toast(error.message));
   });
   document.querySelector('#rentalForm').addEventListener('submit', (event) => {
     handleRentalSubmit(event).catch((error) => toast(error.message));
   });
+  document.querySelector('#scrapForm').addEventListener('submit', (event) => {
+    handleScrapSubmit(event).catch((error) => toast(error.message));
+  });
+  document.querySelector('#auditFilterForm').addEventListener('submit', handleAuditFilterSubmit);
+  document.querySelector('#auditResetBtn').addEventListener('click', handleAuditReset);
 }
 
-bindNavigation();
-bindForms();
-loadData().catch((error) => toast(error.message));
+async function initApp() {
+  bindNavigation();
+  bindForms();
+  bindModals();
+  const savedSession = api.getSession();
+  const savedToken = api.getToken();
+  if (savedSession && savedToken) {
+    try {
+      const me = await api.get('/api/auth/me');
+      api.setSession(me);
+      showApp();
+      await loadData();
+      return;
+    } catch {
+      api.clearToken();
+      api.clearSession();
+    }
+  }
+  showLogin();
+}
+
+initApp();

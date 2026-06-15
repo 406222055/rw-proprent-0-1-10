@@ -7,7 +7,33 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <div class="app-shell">
+    <section class="login-view" id="loginView">
+      <div class="login-card">
+        <div class="login-brand">
+          <span class="brand-mark">RW</span>
+          <div>
+            <strong>PropRent</strong>
+            <small>影视道具租赁管理系统</small>
+          </div>
+        </div>
+        <form id="loginForm" class="login-form">
+          <h1>登录系统</h1>
+          <label>用户名
+            <input name="username" required autocomplete="username" placeholder="admin / operator" />
+          </label>
+          <label>密码
+            <input name="password" type="password" required autocomplete="current-password" placeholder="请输入密码" />
+          </label>
+          <button type="submit" class="primary-action">登录</button>
+          <div class="login-tip">
+            <p>管理员账号：admin / admin123</p>
+            <p>操作员账号：operator / operator123</p>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <div class="app-shell" id="appShell" style="display:none;">
       <aside class="sidebar">
         <div class="brand">
           <span class="brand-mark">RW</span>
@@ -16,11 +42,13 @@
             <small>影视道具租赁</small>
           </div>
         </div>
-        <nav>
+        <nav id="sideNav">
           <button class="nav-item active" data-view="dashboard">总览</button>
           <button class="nav-item" data-view="props">道具库</button>
           <button class="nav-item" data-view="rentals">租赁单</button>
           <button class="nav-item" data-view="returns">归还赔付</button>
+          <button class="nav-item" data-view="audit" data-perm="audit">操作日志</button>
+          <button class="nav-item" data-view="users" data-perm="user:manage">用户管理</button>
         </nav>
       </aside>
 
@@ -30,7 +58,17 @@
             <h1>影视道具租赁与损耗赔付系统</h1>
             <p>从入库、租出、归还验损到赔付结算的一版闭环。</p>
           </div>
-          <button class="primary-action" id="refreshBtn">刷新数据</button>
+          <div class="topbar-right">
+            <div class="user-chip">
+              <span class="user-avatar" id="userAvatar">A</span>
+              <div>
+                <strong id="userDisplayName">管理员</strong>
+                <small id="userRoleLabel">管理员</small>
+              </div>
+            </div>
+            <button class="secondary-action" id="logoutBtn">退出登录</button>
+            <button class="primary-action" id="refreshBtn">刷新数据</button>
+          </div>
         </header>
 
         <section class="view active" id="dashboard">
@@ -129,7 +167,89 @@
             <div id="returnCards" class="return-list"></div>
           </section>
         </section>
+
+        <section class="view" id="audit">
+          <section class="panel">
+            <div class="panel-head audit-head">
+              <h2>操作日志</h2>
+              <span class="hint-text" id="auditScopeHint"></span>
+            </div>
+            <form id="auditFilterForm" class="filter-form">
+              <label>操作类型
+                <select name="type"><option value="">全部类型</option></select>
+              </label>
+              <label data-perm-filter="admin">操作人
+                <select name="operatorId"><option value="">全部操作人</option></select>
+              </label>
+              <label>开始日期
+                <input name="startTime" type="date" />
+              </label>
+              <label>结束日期
+                <input name="endTime" type="date" />
+              </label>
+              <div class="filter-actions">
+                <button type="submit" class="primary-action">查询</button>
+                <button type="button" class="secondary-action" id="auditResetBtn">重置</button>
+              </div>
+            </form>
+            <div class="table-wrap">
+              <table class="audit-table">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>操作类型</th>
+                    <th>操作人</th>
+                    <th>内容摘要</th>
+                  </tr>
+                </thead>
+                <tbody id="auditLogRows"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <section class="view" id="users">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>用户与权限管理</h2>
+              <span class="hint-text">仅管理员可修改角色</span>
+            </div>
+            <div class="table-wrap">
+              <table class="users-table">
+                <thead>
+                  <tr>
+                    <th>用户名</th>
+                    <th>显示名称</th>
+                    <th>当前角色</th>
+                    <th>创建时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="userRows"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
       </main>
+    </div>
+
+    <div class="modal-mask" id="scrapModal" style="display:none;">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3>报废道具</h3>
+          <button class="modal-close" data-close-modal>&times;</button>
+        </div>
+        <form id="scrapForm" class="modal-body">
+          <div class="scrap-info" id="scrapPropInfo"></div>
+          <label>报废原因（必填）
+            <textarea name="reason" required rows="4" placeholder="请说明报废原因，如：破损不可修复、淘汰更新、丢失等"></textarea>
+          </label>
+          <div class="modal-actions">
+            <button type="button" class="secondary-action" data-close-modal>取消</button>
+            <button type="submit" class="danger-action">确认报废</button>
+          </div>
+        </form>
+      </div>
     </div>
 
     <div id="toast" class="toast" role="status"></div>

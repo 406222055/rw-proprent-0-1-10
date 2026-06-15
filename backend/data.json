@@ -1,5 +1,57 @@
 {
+  "users": [
+    {
+      "id": "user-admin-01",
+      "username": "admin",
+      "displayName": "系统管理员",
+      "role": "admin",
+      "passwordSalt": "135784faf2b781ed942e32bce9b65a08",
+      "passwordHash": "279ac9073da9408bfbd59e41399dbde3684d84d164fd5ac4fff30d7018f1cd15",
+      "createdAt": "2026-06-15T06:15:04.163Z"
+    },
+    {
+      "id": "user-operator-01",
+      "username": "operator",
+      "displayName": "前台操作员",
+      "role": "operator",
+      "passwordSalt": "388adf12c30c64d0afa09f2e72ff2d8f",
+      "passwordHash": "101bf5d88ce508ae247e36338a24f11f3424de07aebedbaa4283973772fe6825",
+      "createdAt": "2026-06-15T06:15:04.164Z",
+      "updatedAt": "2026-06-15T06:24:00.138Z"
+    }
+  ],
   "props": [
+    {
+      "id": "prop-mqetv3xe-iyr9hs",
+      "code": "E2E-1781504637601",
+      "name": "E2E测试道具",
+      "category": "测试类",
+      "replacementValue": 800,
+      "dailyRate": 80,
+      "deposit": 200,
+      "stockTotal": 5,
+      "stockAvailable": 0,
+      "conditionNote": "中度磨损",
+      "status": "scrapped",
+      "createdAt": "2026-06-15T06:23:57.602Z",
+      "scrappedAt": "2026-06-15T06:23:57.612Z",
+      "scrapReason": "E2E测试报废",
+      "scrappedBy": "user-admin-01"
+    },
+    {
+      "id": "prop-mqetro3v-t7pe42",
+      "code": "E2E-1781504477129",
+      "name": "E2E测试道具",
+      "category": "测试类",
+      "replacementValue": 800,
+      "dailyRate": 80,
+      "deposit": 200,
+      "stockTotal": 5,
+      "stockAvailable": 3,
+      "conditionNote": "自动化测试道具",
+      "status": "available",
+      "createdAt": "2026-06-15T06:21:17.131Z"
+    },
     {
       "id": "prop-camera-01",
       "code": "P-CAM-001",
@@ -37,11 +89,268 @@
       "dailyRate": 80,
       "deposit": 300,
       "stockTotal": 8,
-      "stockAvailable": 8,
-      "conditionNote": "安全软质道具，不开刃",
+      "stockAvailable": 6,
+      "conditionNote": "完好",
       "status": "available",
       "createdAt": "2026-06-15T00:00:00.000Z"
     }
   ],
-  "rentals": []
+  "rentals": [
+    {
+      "id": "rental-mqetv3xj-y1ccn4",
+      "orderNo": "RO20260615002",
+      "crewName": "E2E剧组",
+      "contactName": "测试员",
+      "contactPhone": "13900000000",
+      "sceneName": "测试场景",
+      "startDate": "2026-07-01",
+      "endDate": "2026-07-03",
+      "status": "returned",
+      "rentTotal": 960,
+      "depositTotal": 1000,
+      "compensationTotal": 400,
+      "paidTotal": 50,
+      "note": "",
+      "createdAt": "2026-06-15T06:23:57.607Z",
+      "returnedAt": "2026-06-15T06:23:57.608Z",
+      "items": [
+        {
+          "id": "item-mqetv3xj-2qnheu",
+          "propId": "prop-mqetv3xe-iyr9hs",
+          "propName": "E2E测试道具",
+          "quantity": 2,
+          "dailyRate": 80,
+          "deposit": 200,
+          "days": 3,
+          "rentAmount": 480,
+          "depositAmount": 400,
+          "returnCondition": "中度磨损",
+          "damageLevel": "moderate",
+          "compensationAmount": 400
+        },
+        {
+          "id": "item-mqetv3xj-npt6ao",
+          "propId": "prop-sword-01",
+          "propName": "橡胶长剑",
+          "quantity": 2,
+          "dailyRate": 80,
+          "deposit": 300,
+          "days": 3,
+          "rentAmount": 480,
+          "depositAmount": 600,
+          "returnCondition": "完好",
+          "damageLevel": "none",
+          "compensationAmount": 0
+        }
+      ]
+    },
+    {
+      "id": "rental-mqetro3y-zsrzjk",
+      "orderNo": "RO20260615001",
+      "crewName": "E2E剧组",
+      "contactName": "测试员",
+      "contactPhone": "13900000000",
+      "sceneName": "测试场景",
+      "startDate": "2026-07-01",
+      "endDate": "2026-07-03",
+      "status": "rented",
+      "rentTotal": 960,
+      "depositTotal": 1000,
+      "compensationTotal": 0,
+      "paidTotal": 0,
+      "note": "",
+      "createdAt": "2026-06-15T06:21:17.134Z",
+      "returnedAt": null,
+      "items": [
+        {
+          "id": "item-mqetro3y-mppinl",
+          "propId": "prop-mqetro3v-t7pe42",
+          "propName": "E2E测试道具",
+          "quantity": 2,
+          "dailyRate": 80,
+          "deposit": 200,
+          "days": 3,
+          "rentAmount": 480,
+          "depositAmount": 400,
+          "returnCondition": "",
+          "damageLevel": "none",
+          "compensationAmount": 0
+        },
+        {
+          "id": "item-mqetro3y-nfkx2x",
+          "propId": "prop-sword-01",
+          "propName": "橡胶长剑",
+          "quantity": 2,
+          "dailyRate": 80,
+          "deposit": 300,
+          "days": 3,
+          "rentAmount": 480,
+          "depositAmount": 600,
+          "returnCondition": "",
+          "damageLevel": "none",
+          "compensationAmount": 0
+        }
+      ]
+    }
+  ],
+  "auditLogs": [
+    {
+      "id": "log-mqevgwb2-em71l2",
+      "type": "user_login",
+      "typeLabel": "用户登录",
+      "operatorId": "user-admin-01",
+      "operatorName": "系统管理员",
+      "summary": "用户「系统管理员」登录系统",
+      "targetId": "user-admin-01",
+      "targetType": "user",
+      "extra": {},
+      "createdAt": "2026-06-15T07:08:53.774Z"
+    },
+    {
+      "id": "log-mqetv3xo-txqhqz",
+      "type": "prop_scrap",
+      "typeLabel": "道具报废",
+      "operatorId": "user-admin-01",
+      "operatorName": "系统管理员",
+      "summary": "报废道具「E2E测试道具」（E2E-1781504637601），原因：E2E测试报废",
+      "targetId": "prop-mqetv3xe-iyr9hs",
+      "targetType": "prop",
+      "extra": {
+        "code": "E2E-1781504637601",
+        "oldStatus": "available",
+        "reason": "E2E测试报废"
+      },
+      "createdAt": "2026-06-15T06:23:57.612Z"
+    },
+    {
+      "id": "log-mqetv3xk-kgrl9d",
+      "type": "rental_return",
+      "typeLabel": "归还赔付确认",
+      "operatorId": "user-admin-01",
+      "operatorName": "系统管理员",
+      "summary": "归还确认「RO20260615002」，剧组：E2E剧组，赔付合计：400，已收：50，损耗情况：E2E测试道具[moderate]赔付400",
+      "targetId": "rental-mqetv3xj-y1ccn4",
+      "targetType": "rental",
+      "extra": {
+        "orderNo": "RO20260615002",
+        "compensationTotal": 400,
+        "paidTotal": 50
+      },
+      "createdAt": "2026-06-15T06:23:57.608Z"
+    },
+    {
+      "id": "log-mqetv3xj-p6lvf5",
+      "type": "rental_create",
+      "typeLabel": "租赁开单",
+      "operatorId": "user-operator-01",
+      "operatorName": "前台操作员",
+      "summary": "开单「RO20260615002」，剧组：E2E剧组，场景：测试场景，租期：2026-07-01~2026-07-03，道具：E2E测试道具x2、橡胶长剑x2，租金合计：960，押金合计：1000",
+      "targetId": "rental-mqetv3xj-y1ccn4",
+      "targetType": "rental",
+      "extra": {
+        "orderNo": "RO20260615002",
+        "crewName": "E2E剧组",
+        "rentTotal": 960,
+        "depositTotal": 1000
+      },
+      "createdAt": "2026-06-15T06:23:57.607Z"
+    },
+    {
+      "id": "log-mqetv3xe-x0fx3r",
+      "type": "prop_inbound",
+      "typeLabel": "道具入库",
+      "operatorId": "user-operator-01",
+      "operatorName": "前台操作员",
+      "summary": "入库道具「E2E测试道具」（E2E-1781504637601），分类：测试类，库存：5，日租金：80",
+      "targetId": "prop-mqetv3xe-iyr9hs",
+      "targetType": "prop",
+      "extra": {
+        "code": "E2E-1781504637601",
+        "category": "测试类",
+        "stockTotal": 5
+      },
+      "createdAt": "2026-06-15T06:23:57.602Z"
+    },
+    {
+      "id": "log-mqetv3xc-y9x6m1",
+      "type": "user_login",
+      "typeLabel": "用户登录",
+      "operatorId": "user-operator-01",
+      "operatorName": "前台操作员",
+      "summary": "用户「前台操作员」登录系统",
+      "targetId": "user-operator-01",
+      "targetType": "user",
+      "extra": {},
+      "createdAt": "2026-06-15T06:23:57.600Z"
+    },
+    {
+      "id": "log-mqetv3wf-0m9xdj",
+      "type": "user_login",
+      "typeLabel": "用户登录",
+      "operatorId": "user-admin-01",
+      "operatorName": "系统管理员",
+      "summary": "用户「系统管理员」登录系统",
+      "targetId": "user-admin-01",
+      "targetType": "user",
+      "extra": {},
+      "createdAt": "2026-06-15T06:23:57.567Z"
+    },
+    {
+      "id": "log-mqetro3y-s3y5qt",
+      "type": "rental_create",
+      "typeLabel": "租赁开单",
+      "operatorId": "user-operator-01",
+      "operatorName": "前台操作员",
+      "summary": "开单「RO20260615001」，剧组：E2E剧组，场景：测试场景，租期：2026-07-01~2026-07-03，道具：E2E测试道具x2、橡胶长剑x2，租金合计：960，押金合计：1000",
+      "targetId": "rental-mqetro3y-zsrzjk",
+      "targetType": "rental",
+      "extra": {
+        "orderNo": "RO20260615001",
+        "crewName": "E2E剧组",
+        "rentTotal": 960,
+        "depositTotal": 1000
+      },
+      "createdAt": "2026-06-15T06:21:17.134Z"
+    },
+    {
+      "id": "log-mqetro3v-osdwxj",
+      "type": "prop_inbound",
+      "typeLabel": "道具入库",
+      "operatorId": "user-operator-01",
+      "operatorName": "前台操作员",
+      "summary": "入库道具「E2E测试道具」（E2E-1781504477129），分类：测试类，库存：5，日租金：80",
+      "targetId": "prop-mqetro3v-t7pe42",
+      "targetType": "prop",
+      "extra": {
+        "code": "E2E-1781504477129",
+        "category": "测试类",
+        "stockTotal": 5
+      },
+      "createdAt": "2026-06-15T06:21:17.131Z"
+    },
+    {
+      "id": "log-mqetro3s-z3samj",
+      "type": "user_login",
+      "typeLabel": "用户登录",
+      "operatorId": "user-operator-01",
+      "operatorName": "前台操作员",
+      "summary": "用户「前台操作员」登录系统",
+      "targetId": "user-operator-01",
+      "targetType": "user",
+      "extra": {},
+      "createdAt": "2026-06-15T06:21:17.128Z"
+    },
+    {
+      "id": "log-mqetro2l-6xnd6i",
+      "type": "user_login",
+      "typeLabel": "用户登录",
+      "operatorId": "user-admin-01",
+      "operatorName": "系统管理员",
+      "summary": "用户「系统管理员」登录系统",
+      "targetId": "user-admin-01",
+      "targetType": "user",
+      "extra": {},
+      "createdAt": "2026-06-15T06:21:17.085Z"
+    }
+  ]
 }
