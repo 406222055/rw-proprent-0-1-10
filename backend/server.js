@@ -242,8 +242,7 @@ function createRental(store, payload, session) {
   if (!requestItems.length) {
     throw badRequest('至少选择一个道具');
   }
-
-  const rental = {
+  const rentalDraft = {
     id: makeId('rental'),
     orderNo: `RO${new Date().toISOString().slice(0, 10).replaceAll('-', '')}${String(store.rentals.length + 1).padStart(3, '0')}`,
     crewName: requireText(payload, 'crewName'),
@@ -262,7 +261,7 @@ function createRental(store, payload, session) {
     returnedAt: null,
     items: []
   };
-
+  const validatedEntries = [];
   for (const requestItem of requestItems) {
     const prop = store.props.find((item) => item.id === requestItem.propId);
     if (!prop) {
@@ -278,22 +277,27 @@ function createRental(store, payload, session) {
     if (prop.stockAvailable < quantity) {
       throw badRequest(`${prop.name} 可租库存不足`, { propId: prop.id });
     }
-
     const rentAmount = prop.dailyRate * quantity * days;
     const depositAmount = prop.deposit * quantity;
+    validatedEntries.push({
+      prop, quantity, rentAmount, depositAmount,
+      itemId: makeId('item'), days
+    });
+    rentalDraft.rentTotal += rentAmount;
+    rentalDraft.depositTotal += depositAmount;
+  }
+
+  for (const { prop, quantity, rentAmount, depositAmount, itemId, days: d } of validatedEntries) {
     prop.stockAvailable -= quantity;
     prop.status = prop.stockAvailable > 0 ? 'available' : 'rented_out';
-
-    rental.rentTotal += rentAmount;
-    rental.depositTotal += depositAmount;
-    rental.items.push({
-      id: makeId('item'),
+    rentalDraft.items.push({
+      id: itemId,
       propId: prop.id,
       propName: prop.name,
       quantity,
       dailyRate: prop.dailyRate,
       deposit: prop.deposit,
-      days,
+      days: d,
       rentAmount,
       depositAmount,
       returnCondition: '',
@@ -302,20 +306,20 @@ function createRental(store, payload, session) {
     });
   }
 
-  store.rentals.unshift(rental);
+  store.rentals.unshift(rentalDraft);
 
-  const itemSummary = rental.items.map((i) => `${i.propName}x${i.quantity}`).join('、');
+  const itemSummary = rentalDraft.items.map((i) => `${i.propName}x${i.quantity}`).join('、');
   auditLogger.appendToStore(store, {
     type: LOG_TYPES.RENTAL_CREATE,
     operatorId: session.userId,
     operatorName: session.displayName,
-    targetId: rental.id,
+    targetId: rentalDraft.id,
     targetType: 'rental',
-    summary: `开单「${rental.orderNo}」，剧组：${rental.crewName}，场景：${rental.sceneName}，租期：${rental.startDate}~${rental.endDate}，道具：${itemSummary}，租金合计：${rental.rentTotal}，押金合计：${rental.depositTotal}`,
-    extra: { orderNo: rental.orderNo, crewName: rental.crewName, rentTotal: rental.rentTotal, depositTotal: rental.depositTotal }
+    summary: `开单「${rentalDraft.orderNo}」，剧组：${rentalDraft.crewName}，场景：${rentalDraft.sceneName}，租期：${rentalDraft.startDate}~${rentalDraft.endDate}，道具：${itemSummary}，租金合计：${rentalDraft.rentTotal}，押金合计：${rentalDraft.depositTotal}`,
+    extra: { orderNo: rentalDraft.orderNo, crewName: rentalDraft.crewName, rentTotal: rentalDraft.rentTotal, depositTotal: rentalDraft.depositTotal }
   });
 
-  return rental;
+  return rentalDraft;
 }
 
 function returnRental(store, rentalId, payload, session) {
@@ -326,11 +330,12 @@ function returnRental(store, rentalId, payload, session) {
   if (rental.status !== 'rented') {
     throw badRequest('只有租借中的订单可以归还');
   }
-
   const returns = Array.isArray(payload.items) ? payload.items : [];
-  let compensationTotal = 0;
+  const paidTotal = toNumber(payload.paidTotal || 0, 'paidTotal');
 
-  rental.items = rental.items.map((item) => {
+  const draftItems = [];
+  let compensationTotal = 0;
+  for (const item of rental.items) {
     const prop = store.props.find((current) => current.id === item.propId);
     const input = returns.find((current) => current.itemId === item.id) || {};
     const damageLevel = damageRatios[input.damageLevel] === undefined ? 'none' : input.damageLevel;
@@ -340,27 +345,31 @@ function returnRental(store, rentalId, payload, session) {
       Math.round(baseValue * item.quantity * damageRatios[damageLevel])
     );
     compensationTotal += compensationAmount;
-
-    if (prop) {
-      prop.stockAvailable += item.quantity;
-      prop.stockAvailable = Math.min(prop.stockAvailable, prop.stockTotal);
-      prop.status = prop.stockAvailable > 0 ? 'available' : 'rented_out';
-      if (String(input.returnCondition || '').trim()) {
-        prop.conditionNote = String(input.returnCondition).trim();
-      }
-    }
-
-    return {
+    draftItems.push({
       ...item,
       damageLevel,
       compensationAmount,
-      returnCondition: String(input.returnCondition || '').trim()
-    };
-  });
+      returnCondition: String(input.returnCondition || '').trim(),
+      _prop: prop,
+      _returnCondition: String(input.returnCondition || '').trim()
+    });
+  }
 
+  for (const d of draftItems) {
+    const prop = d._prop;
+    if (prop) {
+      prop.stockAvailable += d.quantity;
+      prop.stockAvailable = Math.min(prop.stockAvailable, prop.stockTotal);
+      prop.status = prop.stockAvailable > 0 ? 'available' : 'rented_out';
+      if (d._returnCondition) {
+        prop.conditionNote = d._returnCondition;
+      }
+    }
+  }
+  rental.items = draftItems.map(({ _prop, _returnCondition, ...rest }) => rest);
   rental.status = 'returned';
   rental.compensationTotal = compensationTotal;
-  rental.paidTotal = toNumber(payload.paidTotal || 0, 'paidTotal');
+  rental.paidTotal = paidTotal;
   rental.returnedAt = new Date().toISOString();
 
   const damageSummary = rental.items

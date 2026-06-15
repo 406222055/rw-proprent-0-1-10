@@ -127,18 +127,28 @@ class AuthManager {
       permissions: PERMISSIONS[user.role] || [],
       loginAt: new Date().toISOString()
     };
-    this.sessions.set(token, session);
+    const logPayload = {
+      type: 'user_login',
+      operatorId: user.id,
+      operatorName: user.displayName,
+      targetId: user.id,
+      targetType: 'user',
+      summary: `用户「${user.displayName}」登录系统`
+    };
+    let persistedSync = false;
     try {
-      _appendAuditLog(store, auditLogger, {
-        type: 'user_login',
-        operatorId: user.id,
-        operatorName: user.displayName,
-        targetId: user.id,
-        targetType: 'user',
-        summary: `用户「${user.displayName}」登录系统`
-      });
+      _appendAuditLog(store, auditLogger, logPayload);
       await this.writeFn(this.dataFilePath, store);
-    } catch (_) {}
+      persistedSync = true;
+    } catch (err) {
+      console.warn('[auth] login 同步日志写入失败，降级为异步队列:', err?.message);
+      try { auditLogger?.log(logPayload); } catch (_) {}
+    }
+    if (persistedSync) {
+      this.sessions.set(token, session);
+      return session;
+    }
+    this.sessions.set(token, session);
     return session;
   }
 
