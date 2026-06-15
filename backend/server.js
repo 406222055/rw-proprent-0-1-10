@@ -454,7 +454,9 @@ async function handleApi(req, res, pathname) {
     const result = await authManager.changeUserRole(
       session.userId,
       targetUserId,
-      newRole
+      newRole,
+      auditLogger,
+      session.displayName
     );
     return sendJson(res, 200, result);
   }
@@ -560,6 +562,7 @@ async function bootstrap() {
   } catch (err) {
     console.error('[bootstrap] 初始化用户数据失败:', err?.message);
   }
+  auditLogger.installExitHooks();
   server.listen(port, () => {
     console.log(`rw-proprent is running at http://localhost:${port}`);
     console.log('  管理员账号: admin / admin123');

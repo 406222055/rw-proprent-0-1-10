@@ -28,6 +28,25 @@ class AuditLogger {
     this.queue = [];
     this.isFlushing = false;
     this.pendingFlush = null;
+    this._exitHookInstalled = false;
+    this._maxFlushRetries = 3;
+    this._flushIntervalMs = 200;
+    this._flushTimer = null;
+    this._startFlushTimer();
+  }
+
+  _startFlushTimer() {
+    if (this._flushTimer) return;
+    this._flushTimer = setInterval(() => {
+      if (this.queue.length > 0 && !this.isFlushing) {
+        this.flush().catch((err) => {
+          console.error('[audit-log] 定时 flush 失败:', err?.message || err);
+        });
+      }
+    }, this._flushIntervalMs);
+    if (typeof this._flushTimer.unref === 'function') {
+      this._flushTimer.unref();
+    }
   }
 
   log({ type, operatorId, operatorName, summary, targetId = null, targetType = null, extra = {} }) {
@@ -81,6 +100,53 @@ class AuditLogger {
         this.scheduleFlush();
       }
     }
+  }
+
+  async forceFlush() {
+    let retries = 0;
+    while (this.queue.length > 0 && retries < this._maxFlushRetries) {
+      if (!this.isFlushing) {
+        await this.flush();
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      retries++;
+    }
+    if (this._flushTimer) {
+      clearInterval(this._flushTimer);
+      this._flushTimer = null;
+    }
+    if (this.queue.length > 0) {
+      console.error(`[audit-log] forceFlush 结束后仍有 ${this.queue.length} 条日志未写入（已重试 ${retries} 次）`);
+      return false;
+    }
+    return true;
+  }
+
+  installExitHooks() {
+    if (this._exitHookInstalled) return;
+    this._exitHookInstalled = true;
+    const handle = async (signal) => {
+      try {
+        console.log(`[audit-log] 收到 ${signal}，强制排空日志队列（剩余 ${this.queue.length} 条）...`);
+        const ok = await this.forceFlush();
+        if (ok && this.queue.length === 0) {
+          console.log('[audit-log] 日志队列已全部持久化');
+        }
+      } catch (e) {
+        console.error('[audit-log] 退出时 forceFlush 异常:', e?.message);
+      }
+      process.exit(0);
+    };
+    process.on('beforeExit', async () => {
+      if (this.queue.length > 0) {
+        try {
+          await this.forceFlush();
+        } catch (_) {}
+      }
+    });
+    process.on('SIGINT', () => handle('SIGINT'));
+    process.on('SIGTERM', () => handle('SIGTERM'));
   }
 
   async query({ operatorId = null, type = null, startTime = null, endTime = null, isAdmin = false, currentOperatorId = null, limit = 500 }) {
