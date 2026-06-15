@@ -1,0 +1,47 @@
+{
+  "props": [
+    {
+      "id": "prop-camera-01",
+      "code": "P-CAM-001",
+      "name": "复古手持摄影机",
+      "category": "电子道具",
+      "replacementValue": 6800,
+      "dailyRate": 260,
+      "deposit": 2000,
+      "stockTotal": 2,
+      "stockAvailable": 2,
+      "conditionNote": "外壳做旧，镜头盖可拆",
+      "status": "available",
+      "createdAt": "2026-06-15T00:00:00.000Z"
+    },
+    {
+      "id": "prop-chair-01",
+      "code": "P-FUR-014",
+      "name": "欧式雕花扶手椅",
+      "category": "家具陈设",
+      "replacementValue": 3200,
+      "dailyRate": 180,
+      "deposit": 900,
+      "stockTotal": 4,
+      "stockAvailable": 4,
+      "conditionNote": "椅背左侧有轻微划痕",
+      "status": "available",
+      "createdAt": "2026-06-15T00:00:00.000Z"
+    },
+    {
+      "id": "prop-sword-01",
+      "code": "P-WPN-022",
+      "name": "橡胶长剑",
+      "category": "动作道具",
+      "replacementValue": 900,
+      "dailyRate": 80,
+      "deposit": 300,
+      "stockTotal": 8,
+      "stockAvailable": 8,
+      "conditionNote": "安全软质道具，不开刃",
+      "status": "available",
+      "createdAt": "2026-06-15T00:00:00.000Z"
+    }
+  ],
+  "rentals": []
+}

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>影视道具租赁与损耗赔付系统</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark">RW</span>
+          <div>
+            <strong>PropRent</strong>
+            <small>影视道具租赁</small>
+          </div>
+        </div>
+        <nav>
+          <button class="nav-item active" data-view="dashboard">总览</button>
+          <button class="nav-item" data-view="props">道具库</button>
+          <button class="nav-item" data-view="rentals">租赁单</button>
+          <button class="nav-item" data-view="returns">归还赔付</button>
+        </nav>
+      </aside>
+
+      <main class="workspace">
+        <header class="topbar">
+          <div>
+            <h1>影视道具租赁与损耗赔付系统</h1>
+            <p>从入库、租出、归还验损到赔付结算的一版闭环。</p>
+          </div>
+          <button class="primary-action" id="refreshBtn">刷新数据</button>
+        </header>
+
+        <section class="view active" id="dashboard">
+          <div class="metric-grid" id="summaryCards"></div>
+          <div class="split-layout">
+            <section class="panel">
+              <div class="panel-head">
+                <h2>待归还订单</h2>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>单号</th>
+                      <th>剧组</th>
+                      <th>场景</th>
+                      <th>租金</th>
+                      <th>押金</th>
+                    </tr>
+                  </thead>
+                  <tbody id="activeRentalRows"></tbody>
+                </table>
+              </div>
+            </section>
+            <section class="panel">
+              <div class="panel-head">
+                <h2>库存预警</h2>
+              </div>
+              <div id="stockAlerts" class="alert-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="props">
+          <div class="content-grid">
+            <section class="panel">
+              <div class="panel-head">
+                <h2>新增道具</h2>
+              </div>
+              <form id="propForm" class="form-grid">
+                <label>编号<input name="code" required placeholder="P-SET-001" /></label>
+                <label>名称<input name="name" required placeholder="霓虹招牌" /></label>
+                <label>分类<input name="category" required placeholder="场景陈设" /></label>
+                <label>替换价<input name="replacementValue" type="number" min="0" required /></label>
+                <label>日租金<input name="dailyRate" type="number" min="0" required /></label>
+                <label>押金<input name="deposit" type="number" min="0" required /></label>
+                <label>库存<input name="stockTotal" type="number" min="1" required /></label>
+                <label class="wide">成色备注<input name="conditionNote" placeholder="入库时的划痕、缺件或特殊说明" /></label>
+                <button type="submit" class="primary-action wide">保存道具</button>
+              </form>
+            </section>
+            <section class="panel list-panel">
+              <div class="panel-head">
+                <h2>道具库存</h2>
+              </div>
+              <div id="propCards" class="prop-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="rentals">
+          <div class="content-grid">
+            <section class="panel">
+              <div class="panel-head">
+                <h2>新建租赁单</h2>
+              </div>
+              <form id="rentalForm" class="form-grid">
+                <label>剧组名称<input name="crewName" required placeholder="北城夜戏剧组" /></label>
+                <label>联系人<input name="contactName" required placeholder="制片主任" /></label>
+                <label>联系电话<input name="contactPhone" required placeholder="13800000000" /></label>
+                <label>使用场景<input name="sceneName" required placeholder="咖啡馆内景" /></label>
+                <label>开始日期<input name="startDate" type="date" required /></label>
+                <label>结束日期<input name="endDate" type="date" required /></label>
+                <label class="wide">备注<input name="note" placeholder="取货窗口、运输要求或随单说明" /></label>
+                <div class="wide rental-picker">
+                  <div class="subhead">选择道具</div>
+                  <div id="rentalPropPicker" class="picker-grid"></div>
+                </div>
+                <button type="submit" class="primary-action wide">生成租赁单</button>
+              </form>
+            </section>
+            <section class="panel list-panel">
+              <div class="panel-head">
+                <h2>租赁记录</h2>
+              </div>
+              <div id="rentalCards" class="rental-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="returns">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>归还验损与赔付</h2>
+            </div>
+            <div id="returnCards" class="return-list"></div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <div id="toast" class="toast" role="status"></div>
+    <script src="./app.js" type="module"></script>
+  </body>
+</html>
